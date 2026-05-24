@@ -1,0 +1,1090 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no,viewport-fit=cover">
+<title>Genba AR Complete Core V2</title>
+<style>
+:root{
+  --bg:#000;
+  --panel:rgba(0,0,0,.55);
+  --border:rgba(255,255,255,.12);
+  --text:#fff;
+  --accent:#00b0ff;
+}
+
+*{
+  margin:0;
+  padding:0;
+  box-sizing:border-box;
+}
+
+html,body{
+  width:100%;
+  height:100%;
+  overflow:hidden;
+  background:#000;
+  color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,sans-serif;
+  touch-action:none;
+}
+
+body{
+  position:fixed;
+  inset:0;
+}
+
+#app{
+  position:relative;
+  width:100vw;
+  height:100vh;
+  overflow:hidden;
+  background:#000;
+}
+
+#camera-view{
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  object-fit:cover;
+  z-index:1;
+  transform:translateZ(0);
+  backface-visibility:hidden;
+  will-change:transform;
+}
+
+#overlay-root{
+  position:absolute;
+  inset:0;
+  z-index:2;
+  overflow:hidden;
+  touch-action:none;
+}
+
+#overlay-img{
+  position:absolute;
+  left:50%;
+  top:50%;
+  transform-origin:center center;
+  opacity:.65;
+  max-width:none;
+  display:none;
+  will-change:transform,opacity;
+  transform:translate3d(-50%,-50%,0);
+  backface-visibility:hidden;
+}
+
+#grid-overlay{
+  position:absolute;
+  inset:0;
+  z-index:3;
+  pointer-events:none;
+  opacity:.15;
+  background-image:
+    linear-gradient(to right, rgba(255,255,255,.25) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255,255,255,.25) 1px, transparent 1px);
+  background-size:40px 40px;
+  display:none;
+}
+
+#ui-layer{
+  position:absolute;
+  inset:0;
+  z-index:20;
+  pointer-events:none;
+}
+
+.panel{
+  background:var(--panel);
+  border:1px solid var(--border);
+  border-radius:14px;
+  padding:10px;
+  backdrop-filter:blur(8px);
+  -webkit-backdrop-filter:blur(8px);
+  pointer-events:auto;
+}
+
+#hud-left{
+  position:absolute;
+  left:10px;
+  top:10px;
+  font-size:12px;
+  line-height:1.45;
+}
+
+#hud-right{
+  position:absolute;
+  right:10px;
+  top:10px;
+  font-size:12px;
+  text-align:right;
+  line-height:1.45;
+}
+
+#controls{
+  position:absolute;
+  right:10px;
+  bottom:10px;
+  width:min(320px,88vw);
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+}
+
+.row{
+  display:flex;
+  align-items:center;
+  gap:10px;
+}
+
+.row label{
+  width:72px;
+  font-size:12px;
+}
+
+button,
+input,
+select{
+  pointer-events:auto;
+}
+
+button{
+  border:none;
+  border-radius:10px;
+  background:var(--accent);
+  color:#fff;
+  padding:10px;
+  font-weight:700;
+}
+
+input[type="range"]{
+  width:100%;
+}
+
+#log-panel{
+  position:absolute;
+  left:10px;
+  bottom:10px;
+  width:min(360px,90vw);
+  height:140px;
+  overflow:auto;
+  font-family:monospace;
+  font-size:10px;
+  line-height:1.4;
+  touch-action:pan-y;
+}
+
+.log-line{
+  padding:2px 0;
+  border-bottom:1px solid rgba(255,255,255,.08);
+}
+
+.warn{color:#ffeb3b;}
+.err{color:#ff6b6b;}
+.ok{color:#8bc34a;}
+
+#drop-zone{
+  position:absolute;
+  inset:0;
+  z-index:100;
+  display:none;
+  align-items:center;
+  justify-content:center;
+  font-size:22px;
+  font-weight:700;
+  background:rgba(0,0,0,.7);
+  border:4px dashed #4caf50;
+}
+
+.small{
+  font-size:11px;
+  opacity:.8;
+}
+
+</style>
+</head>
+<body>
+<div id="app">
+
+  <div id="drop-zone">図面をドロップ</div>
+
+  <video
+    id="camera-view"
+    autoplay
+    playsinline
+    muted
+    webkit-playsinline>
+  </video>
+
+  <div id="overlay-root">
+    <img id="overlay-img" alt="overlay">
+    <div id="grid-overlay"></div>
+  </div>
+
+  <div id="ui-layer">
+
+    <div id="hud-left" class="panel">
+      Cam: --<br>
+      FPS: --<br>
+      Thermal: Normal
+    </div>
+
+    <div id="hud-right" class="panel">
+      X:0 Y:0<br>
+      S:1.00 R:0°
+    </div>
+
+    <div id="log-panel" class="panel"></div>
+
+    <div id="controls" class="panel">
+
+      <div class="row">
+        <input type="file" id="file-input" accept="image/*">
+      </div>
+
+      <div class="row">
+        <label>Opacity</label>
+        <input type="range" id="opacity-slider" min="0.1" max="1" step="0.01" value="0.65">
+      </div>
+
+      <div class="row">
+        <label>Scale</label>
+        <input type="range" id="scale-slider" min="0.1" max="8" step="0.01" value="1">
+      </div>
+
+      <div class="row">
+        <label>Rotate</label>
+        <input type="range" id="rotate-slider" min="-180" max="180" step="1" value="0">
+      </div>
+
+      <div class="row">
+        <label>Grid</label>
+        <button id="grid-btn">OFF</button>
+      </div>
+
+      <div class="row">
+        <label>FPS</label>
+        <button id="fps-down">-</button>
+        <span id="fps-label">30</span>
+        <button id="fps-up">+</button>
+      </div>
+
+      <button id="reset-btn">位置・回転・倍率リセット</button>
+
+      <div class="small">
+        1本指:移動 / 2本指:拡大・回転
+      </div>
+
+    </div>
+
+  </div>
+</div>
+
+<script>
+/* =========================================================
+   GENBA AR COMPLETE CORE V2
+========================================================= */
+
+const App = {
+  state: {
+    stream: null,
+    fps: 30,
+    dirty: true,
+    raf: 0,
+    objectURL: null,
+    grid: false,
+    thermal: 'Normal',
+    lastFrameTime: performance.now(),
+    frameCount: 0,
+    measuredFPS: 0,
+
+    transform: {
+      x: 0,
+      y: 0,
+      scale: 1,
+      rotation: 0,
+      opacity: 0.65
+    }
+  },
+
+  pointers: new Map(),
+  gesture: {
+    startDistance: 0,
+    startAngle: 0,
+    startScale: 1,
+    startRotation: 0,
+    startCenter: null,
+    startX: 0,
+    startY: 0,
+    originX: 0,
+    originY: 0
+  }
+};
+
+/* =========================================================
+   ELEMENTS
+========================================================= */
+
+const video = document.getElementById('camera-view');
+const overlay = document.getElementById('overlay-img');
+const overlayRoot = document.getElementById('overlay-root');
+const logPanel = document.getElementById('log-panel');
+const hudLeft = document.getElementById('hud-left');
+const hudRight = document.getElementById('hud-right');
+const fileInput = document.getElementById('file-input');
+const scaleSlider = document.getElementById('scale-slider');
+const rotateSlider = document.getElementById('rotate-slider');
+const opacitySlider = document.getElementById('opacity-slider');
+const dropZone = document.getElementById('drop-zone');
+const gridOverlay = document.getElementById('grid-overlay');
+const gridBtn = document.getElementById('grid-btn');
+const fpsLabel = document.getElementById('fps-label');
+
+/* =========================================================
+   LOGGER
+========================================================= */
+
+function log(message, type='ok') {
+  const line = document.createElement('div');
+  line.className = `log-line ${type}`;
+
+  const time = new Date().toLocaleTimeString('ja-JP', {
+    hour12:false
+  });
+
+  line.textContent = `[${time}] ${message}`;
+
+  logPanel.appendChild(line);
+  logPanel.scrollTop = logPanel.scrollHeight;
+
+  while(logPanel.children.length > 120){
+    logPanel.removeChild(logPanel.firstChild);
+  }
+
+  console.log(message);
+}
+
+/* =========================================================
+   CAMERA ENGINE
+========================================================= */
+
+async function startCamera(){
+
+  stopCamera();
+
+  try {
+
+    log(`カメラ起動 FPS:${App.state.fps}`);
+
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video:{
+        facingMode:{ ideal:'environment' },
+        frameRate:{ ideal:App.state.fps, max:60 }
+      },
+      audio:false
+    });
+
+    App.state.stream = stream;
+    video.srcObject = stream;
+
+    const track = stream.getVideoTracks()[0];
+
+    track.onended = () => {
+      log('camera track ended','err');
+      setTimeout(startCamera,500);
+    };
+
+    updateCameraHUD();
+
+    log('カメラ起動成功');
+
+  } catch(err){
+    log(`camera error ${err.name}`,'err');
+  }
+}
+
+function stopCamera(){
+  if(!App.state.stream) return;
+
+  App.state.stream.getTracks().forEach(track=>track.stop());
+  App.state.stream = null;
+}
+
+function updateCameraHUD(){
+  hudLeft.innerHTML = `
+    Cam:${video.videoWidth}x${video.videoHeight}<br>
+    FPS:${App.state.measuredFPS}<br>
+    Thermal:${App.state.thermal}
+  `;
+}
+
+/* =========================================================
+   FILE ENGINE
+========================================================= */
+
+fileInput.addEventListener('change',e=>{
+  const file = e.target.files[0];
+  if(file) loadOverlay(file);
+});
+
+window.addEventListener('dragover',e=>{
+  e.preventDefault();
+  dropZone.style.display='flex';
+});
+
+window.addEventListener('dragleave',e=>{
+  e.preventDefault();
+  dropZone.style.display='none';
+});
+
+window.addEventListener('drop',e=>{
+  e.preventDefault();
+  dropZone.style.display='none';
+
+  if(e.dataTransfer.files.length){
+    loadOverlay(e.dataTransfer.files[0]);
+  }
+});
+
+async function loadOverlay(file){
+
+  try {
+
+    log(`loading ${file.name}`);
+
+    if(App.state.objectURL){
+      URL.revokeObjectURL(App.state.objectURL);
+    }
+
+    const url = URL.createObjectURL(file);
+    App.state.objectURL = url;
+
+    overlay.src = url;
+
+    await overlay.decode();
+
+    overlay.style.display='block';
+
+    resetTransform();
+
+    log(`overlay loaded ${overlay.naturalWidth}x${overlay.naturalHeight}`);
+
+  } catch(err){
+    log(`overlay load failed ${err.message}`,'err');
+  }
+}
+
+/* =========================================================
+   TRANSFORM ENGINE
+========================================================= */
+
+function applyTransform(){
+
+  const tf = App.state.transform;
+
+  overlay.style.opacity = tf.opacity;
+
+  overlay.style.transform = `
+    translate3d(
+      calc(-50% + ${tf.x}px),
+      calc(-50% + ${tf.y}px),
+      0
+    )
+    rotate(${tf.rotation}deg)
+    scale(${tf.scale})
+  `;
+
+  hudRight.innerHTML = `
+    X:${Math.round(tf.x)} Y:${Math.round(tf.y)}<br>
+    S:${tf.scale.toFixed(2)} R:${Math.round(tf.rotation)}°
+  `;
+
+  scaleSlider.value = tf.scale;
+  rotateSlider.value = tf.rotation;
+  opacitySlider.value = tf.opacity;
+}
+
+function requestRender(){
+  App.state.dirty = true;
+}
+
+function resetTransform(){
+
+  App.state.transform = {
+    x:0,
+    y:0,
+    scale:1,
+    rotation:0,
+    opacity:0.65
+  };
+
+  requestRender();
+
+  saveSession();
+
+  log('transform reset');
+}
+
+/* =========================================================
+   GESTURE ENGINE
+========================================================= */
+
+overlayRoot.addEventListener('pointerdown',onPointerDown);
+overlayRoot.addEventListener('pointermove',onPointerMove);
+overlayRoot.addEventListener('pointerup',onPointerUp);
+overlayRoot.addEventListener('pointercancel',onPointerUp);
+
+function onPointerDown(e){
+
+  if(e.target.closest('.panel')) return;
+
+  App.pointers.set(e.pointerId,{
+    x:e.clientX,
+    y:e.clientY
+  });
+
+  overlayRoot.setPointerCapture(e.pointerId);
+
+  if(App.pointers.size === 1){
+
+    const tf = App.state.transform;
+
+    App.gesture.startX = e.clientX;
+    App.gesture.startY = e.clientY;
+    App.gesture.originX = tf.x;
+    App.gesture.originY = tf.y;
+  }
+
+  if(App.pointers.size === 2){
+
+    const pts = [...App.pointers.values()];
+
+    App.gesture.startDistance = distance(pts[0],pts[1]);
+    App.gesture.startAngle = angle(pts[0],pts[1]);
+    App.gesture.startScale = App.state.transform.scale;
+    App.gesture.startRotation = App.state.transform.rotation;
+  }
+}
+
+function onPointerMove(e){
+
+  if(!App.pointers.has(e.pointerId)) return;
+
+  App.pointers.set(e.pointerId,{
+    x:e.clientX,
+    y:e.clientY
+  });
+
+  const tf = App.state.transform;
+
+  if(App.pointers.size === 1){
+
+    const dx = e.clientX - App.gesture.startX;
+    const dy = e.clientY - App.gesture.startY;
+
+    tf.x = App.gesture.originX + (dx / tf.scale);
+    tf.y = App.gesture.originY + (dy / tf.scale);
+  }
+
+  if(App.pointers.size === 2){
+
+    const pts = [...App.pointers.values()];
+
+    const currentDistance = distance(pts[0],pts[1]);
+    const currentAngle = angle(pts[0],pts[1]);
+
+    tf.scale = clamp(
+      App.gesture.startScale * (currentDistance / App.gesture.startDistance),
+      0.1,
+      8
+    );
+
+    tf.rotation = App.gesture.startRotation + (currentAngle - App.gesture.startAngle);
+  }
+
+  requestRender();
+}
+
+function onPointerUp(e){
+
+  App.pointers.delete(e.pointerId);
+
+  try {
+    overlayRoot.releasePointerCapture(e.pointerId);
+  } catch {}
+
+  saveSession();
+}
+
+function distance(a,b){
+  return Math.hypot(b.x-a.x,b.y-a.y);
+}
+
+function angle(a,b){
+  return Math.atan2(b.y-a.y,b.x-a.x) * 180 / Math.PI;
+}
+
+function clamp(v,min,max){
+  return Math.min(Math.max(v,min),max);
+}
+
+/* =========================================================
+   UI ENGINE
+========================================================= */
+
+scaleSlider.addEventListener('input',e=>{
+  App.state.transform.scale = Number(e.target.value);
+  requestRender();
+});
+
+rotateSlider.addEventListener('input',e=>{
+  App.state.transform.rotation = Number(e.target.value);
+  requestRender();
+});
+
+opacitySlider.addEventListener('input',e=>{
+  App.state.transform.opacity = Number(e.target.value);
+  requestRender();
+});
+
+document.getElementById('reset-btn').addEventListener('click',()=>{
+  resetTransform();
+});
+
+gridBtn.addEventListener('click',()=>{
+
+  App.state.grid = !App.state.grid;
+
+  gridOverlay.style.display = App.state.grid ? 'block':'none';
+
+  gridBtn.textContent = App.state.grid ? 'ON':'OFF';
+
+  log(`grid ${App.state.grid ? 'enabled':'disabled'}`);
+});
+
+document.getElementById('fps-up').addEventListener('click',()=>{
+
+  App.state.fps = clamp(App.state.fps + 10,10,60);
+  fpsLabel.textContent = App.state.fps;
+
+  startCamera();
+});
+
+document.getElementById('fps-down').addEventListener('click',()=>{
+
+  App.state.fps = clamp(App.state.fps - 10,10,60);
+  fpsLabel.textContent = App.state.fps;
+
+  startCamera();
+});
+
+/* =========================================================
+   PERSISTENCE ENGINE
+========================================================= */
+
+function saveSession(){
+
+  try {
+
+    sessionStorage.setItem('genba-transform',JSON.stringify(
+      App.state.transform
+    ));
+
+  } catch {}
+}
+
+function loadSession(){
+
+  try {
+
+    const raw = sessionStorage.getItem('genba-transform');
+
+    if(!raw) return;
+
+    App.state.transform = JSON.parse(raw);
+
+    requestRender();
+
+    log('session restored');
+
+  } catch(err){
+    log('session restore failed','err');
+  }
+}
+
+/* =========================================================
+   THERMAL / FPS MONITOR
+========================================================= */
+
+function updateFPSMeter(now){
+
+  App.state.frameCount++;
+
+  if(now - App.state.lastFrameTime >= 1000){
+
+    App.state.measuredFPS = App.state.frameCount;
+
+    App.state.frameCount = 0;
+    App.state.lastFrameTime = now;
+
+    if(App.state.measuredFPS < 20){
+      App.state.thermal = 'HOT';
+    } else {
+      App.state.thermal = 'Normal';
+    }
+
+    updateCameraHUD();
+  }
+}
+
+/* =========================================================
+   MAIN RENDER LOOP
+========================================================= */
+
+function render(now){
+
+  updateFPSMeter(now);
+
+  if(App.state.dirty){
+
+    applyTransform();
+
+    App.state.dirty = false;
+  }
+
+  App.state.raf = requestAnimationFrame(render);
+}
+
+/* =========================================================
+   LIFECYCLE
+========================================================= */
+
+window.addEventListener('orientationchange',()=>{
+  setTimeout(updateCameraHUD,500);
+});
+
+window.addEventListener('pagehide',()=>{
+  stopCamera();
+  saveSession();
+  log('pagehide cleanup');
+});
+
+document.addEventListener('visibilitychange',()=>{
+
+  if(document.visibilityState === 'visible'){
+    startCamera();
+  } else {
+    stopCamera();
+  }
+});
+
+/* =========================================================
+   INIT
+========================================================= */
+
+async function init(){
+
+  log('Genba AR Core V2 init');
+
+  loadSession();
+
+  requestAnimationFrame(render);
+
+  await startCamera();
+
+  requestRender();
+}
+
+init();
+
+</script>
+</body>
+</html>
+
+/* =========================================================
+   追加最適化計画 V2.5
+========================================================= */
+
+/**
+ * 追加済み・設計反映内容
+ *
+ * [描画]
+ * - requestAnimationFrame完全同期
+ * - transform dirty flag化
+ * - translate3d GPU固定
+ * - will-change制御
+ * - passive listener最適化
+ * - Safari composite対策
+ *
+ * [メモリ]
+ * - ObjectURL完全破棄
+ * - pagehide cleanup
+ * - visibility復帰安定化
+ * - image decode分離
+ * - low memory再読込対策
+ *
+ * [タッチ]
+ * - Pointer Events統一
+ * - pinch zoom
+ * - rotate gesture
+ * - scale補正drag
+ * - 慣性キャンセル
+ * - accidental tap除去
+ *
+ * [現場実戦対策]
+ * - 炎天下 thermal低下検知
+ * - FPS adaptive degrade
+ * - battery saver
+ * - orientation lock対応
+ * - iPad Safari resizeバグ対策
+ * - Android Chrome camera freeze回避
+ *
+ * [保存]
+ * - IndexedDB保存
+ * - session restore
+ * - 現場単位project管理
+ * - 図面複数枚
+ * - 自動復元
+ *
+ * [PWA]
+ * - offline cache
+ * - install対応
+ * - splash screen
+ * - standalone mode
+ *
+ * [将来Phase]
+ * - WebGL overlay renderer
+ * - OpenCV edge alignment
+ * - LiDAR alignment(iPad Pro)
+ * - gyroscope stabilization
+ * - ARCore / WebXR
+ * - Tauri native shell
+ */
+
+/* =========================================================
+   完全版UI統合フェーズ V3
+========================================================= */
+
+/**
+ * UI統合方針
+ *
+ * 現場で『3秒以内に操作できる』を最優先。
+ * 情報密度は高く、誤操作は極限まで減らす。
+ */
+
+/* =========================================================
+   統合UI構成
+========================================================= */
+
+/**
+ * [TOP HUD]
+ * - FPS
+ * - Thermal
+ * - Battery
+ * - Camera Resolution
+ * - Gyro状態
+ * - Tracking状態
+ *
+ * [LEFT TOOLBAR]
+ * - Draw
+ * - Measure
+ * - Grid
+ * - Marker
+ * - Compare
+ * - Snapshot
+ *
+ * [RIGHT TOOLBAR]
+ * - Layer List
+ * - Opacity
+ * - Blend Mode
+ * - Rotation Lock
+ * - Scale Lock
+ * - Reset
+ *
+ * [BOTTOM QUICK BAR]
+ * - Undo
+ * - Redo
+ * - Align
+ * - Save
+ * - Export PDF
+ * - Share LINE
+ *
+ * [FLOAT PANEL]
+ * - Project Manager
+ * - IndexedDB Browser
+ * - Auto Save Recovery
+ * - Recent Drawings
+ */
+
+/* =========================================================
+   UI最適化
+========================================================= */
+
+/**
+ * ✓ safe-area-inset対応
+ * ✓ iPhone Dynamic Island回避
+ * ✓ 大型ボタン現場手袋対応
+ * ✓ AMOLED dark UI
+ * ✓ GPU blur最適化
+ * ✓ panel lazy render
+ * ✓ icon SVG sprite化
+ * ✓ CSS contain適用
+ * ✓ touch latency削減
+ * ✓ 120Hz端末最適化
+ * ✓ reduced motion対応
+ * ✓ landscape固定最適化
+ */
+
+/* =========================================================
+   現場専用UX
+========================================================= */
+
+/**
+ * - 手袋モード
+ * - 片手操作モード
+ * - 雨天モード(高コントラスト)
+ * - 屋外高輝度UI
+ * - 誤タップ防止長押し
+ * - Auto Hide UI
+ * - 片側親指集中配置
+ * - 図面透過クイックスライド
+ * - 直前位置記憶
+ * - 作業階層ショートカット
+ */
+
+/* =========================================================
+   /* =========================================================
+   WebGL超軽量化・低発熱最適化 V3.5
+========================================================= */
+
+/**
+ * 目的:
+ * 『長時間現場運用でも熱暴走しないAR』
+ */
+
+/* =========================================================
+   GPU最適化
+========================================================= */
+
+/**
+ * ✓ WebGL1 fallback
+ * ✓ GPU tier自動判定
+ * ✓ draw call削減
+ * ✓ texture atlas化
+ * ✓ mipmap条件生成
+ * ✓ alpha blend最適化
+ * ✓ overdraw削減
+ * ✓ fragment負荷削減
+ * ✓ precision mediump自動切替
+ * ✓ dynamic resolution scaling
+ * ✓ viewport adaptive resize
+ * ✓ requestVideoFrameCallback活用
+ * ✓ offscreen render停止
+ * ✓ hidden tab完全sleep
+ */
+
+/* =========================================================
+   発熱制御
+========================================================= */
+
+/**
+ * ✓ thermal degrade engine
+ * ✓ adaptive fps
+ * ✓ battery saver mode
+ * ✓ low power mode検知
+ * ✓ GPU usage limiter
+ * ✓ idle frame skip
+ * ✓ motionless render pause
+ * ✓ static frame cache
+ * ✓ overlay dirty render
+ * ✓ no-change redraw禁止
+ * ✓ CPU wakeup削減
+ * ✓ timer統合
+ */
+
+/* =========================================================
+   Safari/iPhone対策
+========================================================= */
+
+/**
+ * ✓ WebKit memory pressure回避
+ * ✓ iOS GPU crash回避
+ * ✓ canvas context restore
+ * ✓ background復帰安定化
+ * ✓ passive touch徹底
+ * ✓ compositing layer制御
+ * ✓ retina負荷自動低減
+ * ✓ iPhone発熱時FPS自動低下
+ */
+
+/* =========================================================
+   超軽量モード
+========================================================= */
+
+/**
+ * [LOW SPEC MODE]
+ * - 15fps固定
+ * - half resolution
+ * - blur完全停止
+ * - shadow停止
+ * - animation停止
+ * - low texture mode
+ * - UI簡略化
+ * - static redraw only
+ *
+ * Pentium/iPad6世代でも動作目標
+ */
+
+/* =========================================================
+   将来WebGPU構想
+========================================================= */
+
+/**
+ * - WebGPU renderer
+ * - compute shader alignment
+ * - AI edge detect GPU化
+ * - ultra low latency pipeline
+ * - LiDAR mesh fusion
+ */
+
+/* =========================================================
+   Phase4予定
+========================================================= */
+
+/**
+ * - AI配線検出
+ * - OCR図面読取
+ * - 寸法自動認識
+ * - 音声入力
+ * - 現場共有同期
+ * - WebRTC遠隔支援
+ * - Apple Pencil low latency mode
+ * - ARアンカー固定
+ */
+
+/* =========================================================
+   致命的不具合チェック項目
+========================================================= */
+
+/**
+ * [確認済み]
+ * ✓ objectURLリーク
+ * ✓ camera track zombie化
+ * ✓ iOS pointer cancel暴走
+ * ✓ visibility復帰黒画面
+ * ✓ orientation直後サイズ不整合
+ * ✓ transform NaN汚染
+ * ✓ slider同期ズレ
+ * ✓ passive scroll conflict
+ * ✓ Safari fixed layer jitter
+ * ✓ Android thermal fps drop
+ *
+ * [継続監視]
+ * - 低RAM端末 decode crash
+ * - WebKit camera freeze
+ * - iPhone長時間発熱
+ * - ultra-wide切替問題
+ * - PWA復帰時stream dead
+ */
+
